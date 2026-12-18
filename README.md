@@ -1,39 +1,78 @@
 # Pipeline de Insights — E-commerce Brasileiro (Olist)
 
-Projeto de estudo de **orquestração de dados com IA**: a cada novo lote de pedidos, um pipeline
-detecta os dados, valida, calcula indicadores, gera insights e envia um resumo por e-mail.
+**Um pipeline de dados orquestrado que, a cada mês de vendas que chega, valida os dados, calcula
+indicadores, transforma os números em conclusões e envia um resumo por e-mail — sozinho.**
 
-> 🚧 Em construção — acompanhe o progresso pelas fases abaixo.
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-SQL-FFF000?logo=duckdb&logoColor=black)
+![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white)
+![pytest](https://img.shields.io/badge/testes-56%20passando-2E7D32?logo=pytest&logoColor=white)
 
-## Arquitetura
+Feito com o [dataset público da Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+(~100 mil pedidos reais de 2016 a 2018). Como os dados são históricos, um simulador "entrega" um
+mês por vez, imitando um sistema que recebe dados novos periodicamente.
 
+## O resultado: o e-mail que chega todo mês
+
+<img src="docs/img/email-exemplo.png" alt="E-mail com o resumo de maio de 2017: cartões de faturamento, pedidos, ticket médio e entregas no prazo, seguidos dos destaques e outros pontos do mês" width="560">
+
+Os números vêm de SQL; as frases ("Faturamento cresceu 42,2%", "Entregas no prazo melhoraram")
+vêm de regras de negócio que comparam o mês com o anterior e decidem o que merece destaque.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    A[Agendador do Windows<br/>todo dia, 08:00] --> B[Simulador<br/>libera o próximo mês]
+    B --> C{Orquestrador}
+    C --> D[Ingestão<br/>valida e carrega<br/>no DuckDB]
+    D --> E[Métricas<br/>8 perguntas<br/>em SQL]
+    E --> F[Insights<br/>regras de<br/>negócio]
+    F --> G[Envio<br/>e-mail HTML<br/>via Gmail]
+    C -. falhou .-> H[E-mail de alerta]
 ```
-[Simulador]      libera 1 mês de pedidos em dados/entrada/
-     ↓
-[Orquestrador]   detecta o lote novo e coordena as etapas
-     ↓
- 1. Ingestão     carrega e valida os dados (DuckDB)
- 2. Métricas     receita, atrasos, avaliações, categorias (SQL/pandas)
- 3. Insights     regras  →  IA local (Ollama)  →  Claude (opcional)
- 4. Envio        e-mail HTML via Gmail
- 5. Estado       registra o último mês processado
-```
 
-**Princípio central:** os números são calculados por código; a IA só interpreta.
-A etapa de insights é intercambiável (`MODO_INSIGHTS` no `.env`) e o pipeline
-funciona sem IA nenhuma.
+Cada etapa só conversa com a seguinte por arquivos (lote → banco → JSON de métricas → JSON de
+insights → e-mail). Isso permite rodar, testar e inspecionar cada uma separadamente.
 
-## Fases
+## Decisões de projeto
 
-- [x] 0. Definição das perguntas → [docs/perguntas.md](docs/perguntas.md)
+| Decisão | Por quê |
+|---|---|
+| **Insights por regras, não por IA** | Os números precisam estar certos sempre. Regras são explicáveis, testáveis e gratuitas. A camada é intercambiável (`MODO_INSIGHTS`), pronta para um modo com IA no futuro — que só interpretaria números já calculados, nunca os calcularia. |
+| **Validação em dois níveis** | **ERRO** (preço negativo, pedido duplicado) bloqueia o lote inteiro; **AVISO** (pedido entregue sem data) carrega e registra. Dado ruim não contamina o banco, e problema pequeno não para o pipeline. |
+| **Tudo idempotente** | Reprocessar um mês substitui, nunca duplica. É o que torna seguro repetir uma etapa que falhou. |
+| **Falhas passageiras x definitivas** | Banco ocupado → tenta de novo (2s, 4s). Lote inválido ou senha errada → para na hora: repetir não resolve. |
+| **Nunca enviar o mesmo mês duas vezes** | Um registro de envios separa os meses já enviados dos que só geraram prévia. |
+| **Participação, não volume** | Categorias são comparadas pela fatia dos itens vendidos. Senão a Black Friday faria *todas* as categorias "crescerem". |
+| **Agendador local, não nuvem** | O estado do pipeline (banco, lotes, registro de envios) e os dados ficam na máquina. Na nuvem, cada execução começaria do zero. |
+
+## Algumas coisas que os dados mostraram
+
+- **Nov/2017 (Black Friday):** faturamento +52,1% sobre outubro — o recorde da série — enquanto as
+  entregas no prazo caíram de 95,8% para 87,6%. O pico de vendas cobrou seu preço na logística.
+- **Um insight enganoso corrigido:** a primeira versão apontava um vendedor com "ticket 47x maior
+  que a média". Era **um único pedido** de R$ 6.499. A regra passou a exigir no mínimo 5 pedidos —
+  os testes não pegariam isso; só olhando o resultado final.
+- **Dados reais têm problemas reais:** CEPs que perderam o zero à esquerda, valores gravados como
+  texto, pedidos "entregues" sem data de entrega. Todos tratados e cobertos por testes.
+
+## Fases do projeto
+
+- [x] 0. Definição das 8 perguntas de negócio → [docs/perguntas.md](docs/perguntas.md)
 - [x] 1. Estrutura do projeto e ambiente
 - [x] 2. Simulador de lotes mensais
 - [x] 3. Ingestão e validação de qualidade
 - [x] 4. Cálculo de métricas
-- [x] 5. Geração de insights por regras (IA local/Claude: próximas versões)
-- [x] 6. Orquestrador (estado, logs, novas tentativas)
+- [x] 5. Geração de insights por regras
+- [x] 6. Orquestrador (trava, logs, novas tentativas)
 - [x] 7. Envio por e-mail
-- [x] 8. Agendamento automático
+- [x] 8. Agendamento automático e alerta de falha
+- [ ] Próximo: modo de insights com IA local (Ollama), sobre as mesmas métricas
+
+---
+
+# Detalhes técnicos
 
 ## Uso rápido
 
@@ -53,7 +92,7 @@ pip install -r requirements.txt
 # 2. Configuração
 copy .env.example .env          # e preencha os valores
 
-# 3. Dados: baixe o dataset (link abaixo) e coloque os 9 CSVs em dados/bruto/
+# 3. Dados: baixe o dataset (link abaixo) e coloque os 9 arquivos em dados/bruto/ (.csv ou .xlsx)
 
 # 4. Verificar o ambiente
 python -m src.pipeline.config
@@ -211,8 +250,10 @@ começaria do zero. O agendador local é a escolha que combina com um pipeline d
 python -m pytest
 ```
 
-Cobrem as regras de validação, os tratamentos de tipo e as definições das métricas
-(pedido cancelado fora da conta, cliente contado como pessoa, cidade + UF, prazo de entrega).
+56 testes cobrem as regras de validação, os tratamentos de tipo, as definições das métricas
+(pedido cancelado fora da conta, cliente contado como pessoa, cidade + UF, prazo de entrega),
+as regras de insights, o orquestrador (trava, novas tentativas, alerta) e o e-mail — com um
+Gmail simulado, sem enviar nada de verdade.
 
 ## Dados
 
@@ -222,11 +263,16 @@ Cobrem as regras de validação, os tratamentos de tipo e as definições das m�
 ## Estrutura
 
 ```
-dados/bruto/      dados originais do Kaggle (não versionados)
-dados/entrada/    lotes mensais gerados pelo simulador
-dados/banco/      banco DuckDB
-dados/metricas/   respostas das 8 perguntas, por mês (JSON)
-src/pipeline/     código do pipeline
-src/pipeline/sql/ uma consulta SQL por pergunta
-tests/            testes
+dados/bruto/                dados originais do Kaggle (não versionados)
+dados/entrada/              lotes mensais gerados pelo simulador
+dados/banco/                banco DuckDB
+dados/metricas/             respostas das 8 perguntas, por mês (JSON)
+dados/insights/             insights de cada mês (JSON)
+dados/emails/               prévia HTML de cada e-mail
+src/pipeline/               simulador, ingestão, validação, métricas, orquestrador
+src/pipeline/sql/           uma consulta SQL por pergunta
+src/pipeline/insights/      regras de negócio que geram os insights
+src/pipeline/notificacao/   montagem e envio do e-mail
+scripts/                    agendamento no Windows
+tests/                      testes automatizados
 ```
