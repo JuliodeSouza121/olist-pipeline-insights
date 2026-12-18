@@ -1,0 +1,6 @@
+python-dotenv==1.2.4   # lê o arquivo .env
+numpy==2.5.2           # base do pandas (2.5.5 foi bloqueado pelo Smart App Control do Windows)
+pandas==3.0.5          # manipulação de tabelas
+duckdb==2.0.1          # banco analítico local (Fase 3)
+openpyxl==3.1.5        # leitura de .xlsx
+pytest==9.2.0          # testes automatizados

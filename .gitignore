@@ -1,0 +1,28 @@
+# --- Segredos: NUNCA versionar ---
+.env
+
+# --- Dados: grandes e com licença própria (baixe do Kaggle, ver README) ---
+# Ignora o conteúdo das pastas, mas mantém a pasta (via .gitkeep)
+dados/bruto/*
+dados/entrada/*
+dados/banco/*
+dados/metricas/*
+dados/insights/*
+dados/emails/*
+!dados/**/.gitkeep
+*.csv
+*.xlsx
+
+# --- Ambiente Python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- Execução ---
+logs/
+estado/
+
+# --- Temporários do Excel/Windows ---
+~$*
+Thumbs.db
